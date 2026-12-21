@@ -12,7 +12,32 @@
 - **🎛️ Left Plugin Manager Sidebar**: Select or deselect plugins on the fly with sticky bottom apply controls and single-occurrence tip notifications.
 - **📌 Pinned Analytics Dashboard**: Pin any generated chart directly to a persistent dashboard for executive tracking.
 - **🎨 Glassmorphism Responsive UI**: Modern dark theme with a 100% fixed top navigation bar, right-corner scrollbar, and fluid responsiveness down to 320px screen width.
-- **⚡ Smart LLM Provider Chain**: Multi-provider failover chaining Groq (Llama 3.3 70B) $\rightarrow$ Google Gemini (gemini-2.5-flash) $\rightarrow$ OpenAI (gpt-4o-mini) $\rightarrow$ Offline Deterministic Engine.
+- **⚡ Smart LLM Provider Chain**: Multi-provider failover chaining Groq (openai/gpt-oss-120b) $\rightarrow$ Google Gemini (gemini-2.5-flash) $\rightarrow$ OpenAI (gpt-4o-mini) $\rightarrow$ Offline Deterministic Engine.
+
+---
+
+## 🧭 How it works
+
+```
+React + Vite  (chat, charts, pinned dashboard)
+      |  GET /chat/stream  (Server-Sent Events)
+      v
+FastAPI  ->  Orchestrator  ->  LLM tool-calling over the enabled plugins
+                                |
+                                +-- QueryPlugin    sqlglot AST guard -> read-only Postgres SELECT
+                                +-- ChartPlugin    rows -> Chart.js payload (line / bar / pie)
+                                +-- SummaryPlugin  rows -> executive summary
+```
+
+- Every stage of a turn (tool choice, SQL, rows, chart, summary) is streamed over SSE, so the user watches the agent work instead of waiting on a spinner.
+- Plugins are discovered at startup from `backend/app/plugins/`; the sidebar decides which tools the model is offered on the next turn.
+- SQL never reaches the database unparsed: `validate_sql` parses it with sqlglot, requires a single `SELECT`, and checks every table against the whitelist.
+
+## ✅ What has been run
+
+- Dataset loaded into Postgres: 10 servers, 62 channels, 2,827 members, 6,067 sampled messages, 1,810 server-daily rows, 6,878 channel-daily rows.
+- SQL guard checked against the code: `DELETE FROM servers` -> `NON_SELECT_FORBIDDEN`, `SELECT * FROM users` -> `UNSUPPORTED_TABLE`, `SELECT 1; DROP TABLE servers` -> `MULTI_STATEMENT_FORBIDDEN`; plain `SELECT count(*) FROM servers` passes.
+- `pytest backend/tests/test_plugin_system.py`: 8 of 9 tests pass with no database; the ninth runs a live query and needs the Docker stack.
 
 ---
 
@@ -53,7 +78,7 @@ cp .env.example .env
 | Variable | Description | Link / Default |
 | :--- | :--- | :--- |
 | `DATABASE_URL` | Async PostgreSQL connection string | `postgresql+asyncpg://exaqube:exaqube_dev@localhost:5432/exaqube` |
-| `GROQ_API_KEY` | **100% Free** API key for Meta's Llama 3.3 70B model | [console.groq.com/keys](https://console.groq.com/keys) |
+| `GROQ_API_KEY` | API key for Groq's `openai/gpt-oss-120b` model | [console.groq.com/keys](https://console.groq.com/keys) |
 | `GEMINI_API_KEY` | **100% Free** API key for Google Gemini 2.5 Flash | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
 | `OPENAI_API_KEY` | OpenAI API key for GPT-4o-mini | Optional paid key |
 
@@ -92,10 +117,10 @@ Open `http://localhost:3001` in your browser!
 The synthetic Discord dataset covers **6 months of activity** (Dec 18, 2025 – June 16, 2026):
 - **10 Servers**: `us-east`, `us-west`, `europe`, `asia`, `brazil`
 - **62 Channels**: Text and voice channels
-- **2,775 Members**: User activity and join dates
+- **2,827 Members**: User activity and join dates
 - **1,810 Server Daily Stats**: Message counts and active member metrics
 - **6,878 Channel Daily Stats**: Granular channel traffic breakdown
-- **5,000 Messages**: Sample message records
+- **6,067 Messages**: Sample message records
 
 ---
 
